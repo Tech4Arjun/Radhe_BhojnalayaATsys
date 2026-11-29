@@ -28,6 +28,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
+class PickState(val customer: Customer, val taken: List<String>)
+
 @androidx.annotation.OptIn(ExperimentalGetImage::class)
 @Composable
 fun ScanScreen() {
@@ -42,10 +44,22 @@ fun ScanScreen() {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { hasCam = it }
     LaunchedEffect(Unit) { if (!hasCam) launcher.launch(Manifest.permission.CAMERA) }
 
-    var meal by remember { mutableStateOf(Meals.current()) }
-    val mealNow by rememberUpdatedState(meal)
     var result by remember { mutableStateOf<ScanResult?>(null) }
+    var pick by remember { mutableStateOf<PickState?>(null) }
     val busy = remember { AtomicBoolean(false) }
+    val providerHolder = remember { arrayOfNulls<ProcessCameraProvider>(1) }
+
+    // stop the camera when you leave this tab
+    DisposableEffect(Unit) {
+        onDispose { providerHolder[0]?.unbindAll() }
+    }
+
+    suspend fun flash(r: ScanResult) {
+        result = r
+        delay(2000)
+        result = null
+        busy.set(false)
+    }
 
     Box(Modifier.fillMaxSize()) {
         if (hasCam) {
@@ -54,6 +68,7 @@ fun ScanScreen() {
                 val future = ProcessCameraProvider.getInstance(c)
                 future.addListener({
                     val provider = future.get()
+                    providerHolder[0] = provider
                     val preview = Preview.Builder().build()
                         .also { it.setSurfaceProvider(previewView.surfaceProvider) }
                     val scanner = BarcodeScanning.getClient(
@@ -70,10 +85,22 @@ fun ScanScreen() {
                                 val raw = codes.firstOrNull()?.rawValue
                                 if (raw != null && busy.compareAndSet(false, true)) {
                                     scope.launch {
-                                        result = checkInQr(ctx, dao, raw, mealNow)
-                                        delay(2000)
-                                        result = null
-                                        busy.set(false)
+                                        val id = QrCodec.decode(ctx, raw)
+                                        val cust = if (id != null) dao.customer(id) else null
+                                        if (id == null) {
+                                            flash(ScanResult.Fail("Invalid QR"))
+                                        } else if (cust == null) {
+                                            flash(ScanResult.Fail("Customer not found"))
+                                        } else {
+                                            val denied = entryDenied(cust)
+                                            if (denied != null) {
+                                                flash(ScanResult.Fail(denied, cust.name))
+                                            } else if (cust.plan == "DOUBLE") {
+                                                pick = PickState(cust, dao.mealsOnDate(cust.id, todayStr()))
+                                            } else {
+                                                flash(markMeal(dao, cust, "MEAL", false))
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -88,11 +115,34 @@ fun ScanScreen() {
             Text("Camera permission is needed", Modifier.align(Alignment.Center))
         }
 
-        Surface(Modifier.align(Alignment.TopCenter).padding(8.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)) {
-            Row(Modifier.padding(4.dp)) {
-                Meals.all.forEach { m ->
-                    FilterChip(selected = meal == m, onClick = { meal = m },
-                        label = { Text(m) }, modifier = Modifier.padding(horizontal = 4.dp))
+        // double-meal customer: choose which meal
+        pick?.let { p ->
+            Surface(
+                Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background.copy(alpha = 0.96f)
+            ) {
+                Column(
+                    Modifier.fillMaxSize().padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(p.customer.name, style = MaterialTheme.typography.headlineMedium)
+                    Text("${daysLeft(p.customer.endDate)} days left")
+                    Spacer(Modifier.height(16.dp))
+                    Text("Which meal?", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(8.dp))
+                    mealOptions(p.customer.plan).forEach { m ->
+                        val done = m in p.taken
+                        Button(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            enabled = !done,
+                            onClick = {
+                                pick = null
+                                scope.launch { flash(markMeal(dao, p.customer, m, false)) }
+                            }
+                        ) { Text(if (done) "${mealLabel(m)} (already taken)" else mealLabel(m)) }
+                    }
+                    TextButton(onClick = { pick = null; busy.set(false) }) { Text("Cancel") }
                 }
             }
         }
@@ -107,6 +157,7 @@ fun ScanScreen() {
                 when (r) {
                     is ScanResult.Ok -> {
                         Text(r.name, color = Color.White, fontSize = 28.sp)
+                        Text(r.mealText, color = Color.White, fontSize = 22.sp)
                         Text("${r.daysLeft} days left", color = Color.White, fontSize = 20.sp)
                     }
                     is ScanResult.Fail -> {
