@@ -55,7 +55,8 @@ fun CustomersScreen(onAdd: () -> Unit, onOpen: (Long) -> Unit) {
 
 @Composable
 fun AddCustomerScreen(onDone: () -> Unit) {
-    val dao = remember { AppDb.get(LocalContext.current).dao() }
+    val ctx = LocalContext.current
+    val dao = remember { AppDb.get(ctx).dao() }
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
