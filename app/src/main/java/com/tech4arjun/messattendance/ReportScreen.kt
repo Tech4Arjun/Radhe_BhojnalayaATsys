@@ -141,7 +141,7 @@ fun ReportScreen() {
         }
 
         item { Text("Customers (${shown.size})", style = MaterialTheme.typography.titleMedium) }
-        items(shown, key = { it.id }) { c ->
+        items(shown, key = { "c${it.id}" }) { c ->
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
                     Text(c.name, style = MaterialTheme.typography.titleMedium)
@@ -163,7 +163,7 @@ fun ReportScreen() {
         if (logs.isEmpty()) {
             item { Text("No meals in this period.") }
         }
-        items(logs, key = { it.id }) { l ->
+        items(logs, key = { "l${it.id}" }) { l ->
             Column {
                 Text(
                     "${pretty(l.date)}  ${timeText(l.time)} • ${l.name} • ${mealLabel(l.meal)}" +
