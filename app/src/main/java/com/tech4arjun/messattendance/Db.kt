@@ -7,58 +7,80 @@ import kotlinx.coroutines.flow.Flow
 @Entity
 data class Customer(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val name: String, val phone: String, val diet: String
-)
-
-@Entity(indices = [Index("customerId")])
-data class MealPackage(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val customerId: Long,
-    val startDate: String, val endDate: String,   // yyyy-MM-dd
-    val meals: String,                            // "LUNCH,DINNER"
-    val paid: Boolean
+    val name: String,
+    val phone: String,
+    val diet: String,
+    val plan: String,                    // SINGLE or DOUBLE
+    val startDate: String,               // yyyy-MM-dd
+    val endDate: String,
+    val absentDays: Int = 0,
+    val payStatus: String = "UNPAID",    // UNPAID, CASH, ONLINE
+    val createdAt: Long = System.currentTimeMillis()
 )
 
 @Entity(indices = [Index(value = ["customerId", "meal", "date"], unique = true)])
 data class MealLog(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val customerId: Long, val meal: String, val date: String,
-    val time: Long, val manual: Boolean = false
+    val customerId: Long,
+    val meal: String,                    // MEAL, MORNING, EVENING
+    val date: String,
+    val time: Long,
+    val manual: Boolean = false
 )
 
-data class CustomerRow(val id: Long, val name: String, val phone: String, val endDate: String?, val meals: String?)
-data class MealCount(val meal: String, val total: Int)
-data class ExportRow(val name: String, val phone: String, val meal: String, val date: String, val time: Long, val manual: Boolean)
+@Entity
+data class PayMethod(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val label: String,
+    val path: String
+)
+
+data class LogRow(
+    val id: Long, val customerId: Long, val name: String, val phone: String,
+    val meal: String, val date: String, val time: Long, val manual: Boolean
+)
 
 @Dao
 interface AppDao {
     @Insert suspend fun insertCustomer(c: Customer): Long
-    @Insert suspend fun insertPackage(p: MealPackage): Long
+    @Update suspend fun updateCustomer(c: Customer)
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertLog(l: MealLog): Long
 
     @Query("SELECT * FROM Customer WHERE id = :id") suspend fun customer(id: Long): Customer?
+    @Query("SELECT * FROM Customer ORDER BY name COLLATE NOCASE") fun customers(): Flow<List<Customer>>
+    @Query("SELECT * FROM Customer ORDER BY name COLLATE NOCASE") suspend fun customersOnce(): List<Customer>
 
-    @Query("SELECT * FROM MealPackage WHERE customerId = :id ORDER BY endDate DESC LIMIT 1")
-    suspend fun latestPackage(id: Long): MealPackage?
+    @Query("SELECT meal FROM MealLog WHERE customerId = :id AND date = :day")
+    suspend fun mealsOnDate(id: Long, day: String): List<String>
 
-    @Query("UPDATE MealPackage SET endDate = :end, paid = 1 WHERE id = :id")
-    suspend fun extendPackage(id: Long, end: String)
+    @Query("DELETE FROM MealLog WHERE customerId = :id") suspend fun deleteLogsOf(id: Long)
+    @Query("DELETE FROM Customer WHERE id = :id") suspend fun deleteCustomerRow(id: Long)
 
-    @Query("""SELECT c.id AS id, c.name AS name, c.phone AS phone, p.endDate AS endDate, p.meals AS meals
-        FROM Customer c LEFT JOIN MealPackage p
-        ON p.id = (SELECT id FROM MealPackage WHERE customerId = c.id ORDER BY endDate DESC LIMIT 1)
-        ORDER BY c.name""")
-    fun rows(): Flow<List<CustomerRow>>
+    @Query("""SELECT l.id AS id, l.customerId AS customerId, c.name AS name, c.phone AS phone,
+        l.meal AS meal, l.date AS date, l.time AS time, l.manual AS manual
+        FROM MealLog l JOIN Customer c ON c.id = l.customerId
+        WHERE l.date >= :startDate AND l.date <= :endDate
+        ORDER BY l.date DESC, l.time DESC""")
+    fun logsBetween(startDate: String, endDate: String): Flow<List<LogRow>>
 
-    @Query("SELECT meal, COUNT(*) AS total FROM MealLog WHERE date = :date GROUP BY meal")
-    fun countsForDate(date: String): Flow<List<MealCount>>
+    @Query("""SELECT l.id AS id, l.customerId AS customerId, c.name AS name, c.phone AS phone,
+        l.meal AS meal, l.date AS date, l.time AS time, l.manual AS manual
+        FROM MealLog l JOIN Customer c ON c.id = l.customerId
+        WHERE l.customerId = :id ORDER BY l.date DESC, l.time DESC""")
+    suspend fun logsOfCustomer(id: Long): List<LogRow>
 
-    @Query("""SELECT c.name AS name, c.phone AS phone, l.meal AS meal, l.date AS date, l.time AS time, l.manual AS manual
-        FROM MealLog l JOIN Customer c ON c.id = l.customerId ORDER BY l.time""")
-    suspend fun exportRows(): List<ExportRow>
+    @Query("""SELECT l.id AS id, l.customerId AS customerId, c.name AS name, c.phone AS phone,
+        l.meal AS meal, l.date AS date, l.time AS time, l.manual AS manual
+        FROM MealLog l JOIN Customer c ON c.id = l.customerId
+        ORDER BY l.date DESC, l.time DESC""")
+    suspend fun allLogs(): List<LogRow>
+
+    @Insert suspend fun insertPay(p: PayMethod): Long
+    @Query("SELECT * FROM PayMethod ORDER BY id") fun payMethods(): Flow<List<PayMethod>>
+    @Query("DELETE FROM PayMethod WHERE id = :id") suspend fun deletePay(id: Long)
 }
 
-@Database(entities = [Customer::class, MealPackage::class, MealLog::class], version = 1, exportSchema = false)
+@Database(entities = [Customer::class, MealLog::class, PayMethod::class], version = 2, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun dao(): AppDao
 
@@ -66,6 +88,7 @@ abstract class AppDb : RoomDatabase() {
         @Volatile private var inst: AppDb? = null
         fun get(ctx: Context): AppDb = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(ctx.applicationContext, AppDb::class.java, "mess.db")
+                .fallbackToDestructiveMigration()
                 .build().also { inst = it }
         }
     }
