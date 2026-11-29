@@ -1,5 +1,10 @@
 package com.tech4arjun.messattendance
 
+import android.content.Intent
+import android.util.Log
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -19,10 +24,52 @@ import androidx.compose.ui.unit.dp
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val prefs = getSharedPreferences("crash", Context.MODE_PRIVATE)
+        val old = prefs.getString("log", null)
+
+        Thread.setDefaultUncaughtExceptionHandler { _, e ->
+            prefs.edit().putString("log", Log.getStackTraceString(e)).commit()
+            android.os.Process.killProcess(android.os.Process.myPid())
+            System.exit(10)
+        }
+
+        if (old != null) {
+            setContent {
+                MaterialTheme {
+                    CrashScreen(old) {
+                        prefs.edit().remove("log").apply()
+                        recreate()
+                    }
+                }
+            }
+            return
+        }
+
         setContent {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize()) { PinGate { AppRoot() } }
             }
+        }
+    }
+}
+
+@Composable
+fun CrashScreen(log: String, onClear: () -> Unit) {
+    val ctx = LocalContext.current
+    Column(Modifier.fillMaxSize().systemBarsPadding().padding(12.dp)) {
+        Text("App crashed. Share this log:", style = MaterialTheme.typography.titleMedium)
+        Row {
+            Button(onClick = {
+                val i = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"; putExtra(Intent.EXTRA_TEXT, log)
+                }
+                ctx.startActivity(Intent.createChooser(i, "Share crash log"))
+            }) { Text("Share log") }
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(onClick = onClear) { Text("Clear and retry") }
+        }
+        SelectionContainer(Modifier.verticalScroll(rememberScrollState())) {
+            Text(log.take(3000), style = MaterialTheme.typography.bodySmall)
         }
     }
 }
