@@ -3,7 +3,7 @@ package com.tech4arjun.messattendance
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -14,7 +14,7 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 @Composable
-fun ReportScreen() {
+fun ReportScreen(onEdit: (Long) -> Unit) {
     val ctx = LocalContext.current
     val dao = remember { AppDb.get(ctx).dao() }
     val scope = rememberCoroutineScope()
@@ -23,8 +23,9 @@ fun ReportScreen() {
     var preset by remember { mutableStateOf("MONTH") }
     var from by remember { mutableStateOf(LocalDate.now().withDayOfMonth(1)) }
     var to by remember { mutableStateOf(LocalDate.now()) }
-    var selectedId by remember { mutableStateOf<Long?>(null) }
-    var menu by remember { mutableStateOf(false) }
+    var f by remember { mutableStateOf(CustFilter()) }
+    var actionFor by remember { mutableStateOf<Customer?>(null) }
+    var deleteFor by remember { mutableStateOf<Customer?>(null) }
 
     val qFrom = if (preset == "ALL") "0000-01-01" else from.toString()
     val qTo = if (preset == "ALL") "9999-12-31" else to.toString()
@@ -35,10 +36,17 @@ fun ReportScreen() {
     val logsFlow = remember(qFrom, qTo) { dao.logsBetween(qFrom, qTo) }
     val allLogs by logsFlow.collectAsState(initial = emptyList())
 
-    val selected = customers.firstOrNull { it.id == selectedId }
-    val logs = if (selected != null) allLogs.filter { it.customerId == selected.id } else allLogs
-    val shown = if (selected != null) listOf(selected) else customers
+    val shown = applyFilter(customers, f)
+    val shownIds = shown.map { it.id }.toSet()
+    val logs = allLogs.filter { it.customerId in shownIds }
     val counts = logs.groupingBy { it.customerId }.eachCount()
+
+    val custScroll = rememberScrollState()
+    val logScroll = rememberScrollState()
+    val custHead = listOf("#", "Name", "Phone", "Meal plan", "Start", "Expiry", "Status", "Payment", "Absent days", "Meals")
+    val custW = listOf(36.dp, 120.dp, 110.dp, 80.dp, 100.dp, 100.dp, 90.dp, 100.dp, 80.dp, 60.dp)
+    val logHead = listOf("#", "Date", "Time", "Customer", "Phone", "Meal", "Entry")
+    val logW = listOf(40.dp, 100.dp, 80.dp, 120.dp, 110.dp, 110.dp, 80.dp)
 
     fun setPreset(p: String) {
         preset = p
@@ -55,14 +63,17 @@ fun ReportScreen() {
 
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 32.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 32.dp)
     ) {
+        // ---------- filters ----------
         item {
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Report", style = MaterialTheme.typography.headlineSmall)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         listOf("TODAY" to "Today", "MONTH" to "This month", "LAST" to "Last month", "ALL" to "All time")
                             .forEach { (k, v) ->
                                 FilterChip(selected = preset == k, onClick = { setPreset(k) }, label = { Text(v) })
@@ -84,49 +95,44 @@ fun ReportScreen() {
                             }) { Text("To: ${pretty(to)}") }
                         }
                     }
-                    Box {
-                        OutlinedButton(onClick = { menu = true }) {
-                            Text("Customer: ${selected?.name ?: "All customers"}")
-                        }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text("All customers") }, onClick = { selectedId = null; menu = false })
-                            customers.forEach { c ->
-                                DropdownMenuItem(text = { Text(c.name) }, onClick = { selectedId = c.id; menu = false })
-                            }
-                        }
-                    }
+                    FilterBar(f = f, onChange = { f = it }, months = expiryMonths(customers))
                 }
             }
         }
 
+        // ---------- summary ----------
         item {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Summary: $periodText", style = MaterialTheme.typography.titleMedium)
-                    Text("Total meals served: ${logs.size}", style = MaterialTheme.typography.titleLarge)
-                    Text("• Single-plan meals: ${logs.count { it.meal == "MEAL" }}")
-                    Text("• Morning meals: ${logs.count { it.meal == "MORNING" }}")
-                    Text("• Evening meals: ${logs.count { it.meal == "EVENING" }}")
-                    Text("• Customers who ate: ${logs.map { it.customerId }.distinct().size}")
-                    Text("• Manual entries: ${logs.count { it.manual }}")
-                    Spacer(Modifier.height(6.dp))
-                    Text("Customers: ${shown.size}  (Active ${shown.count { statusText(it) == "Active" }}, " +
-                        "Expired ${shown.count { statusText(it) == "Expired" }}, " +
-                        "Not started ${shown.count { statusText(it) == "Not started" }})")
-                    Text("Payments: Cash ${shown.count { it.payStatus == "CASH" }} • " +
-                        "Online ${shown.count { it.payStatus == "ONLINE" }} • " +
-                        "Unpaid ${shown.count { it.payStatus == "UNPAID" }}")
-                    Text("Absent days added (total): ${shown.sumOf { it.absentDays }}")
+            Card(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("Summary", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(4.dp))
+                    KeyValue("Period", periodText)
+                    KeyValue("Total meals served", "${logs.size}")
+                    KeyValue("Single-plan meals", "${logs.count { it.meal == "MEAL" }}")
+                    KeyValue("Morning meals", "${logs.count { it.meal == "MORNING" }}")
+                    KeyValue("Evening meals", "${logs.count { it.meal == "EVENING" }}")
+                    KeyValue("Customers who ate", "${logs.map { it.customerId }.distinct().size}")
+                    KeyValue("Manual entries", "${logs.count { it.manual }}")
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                    KeyValue("Customers shown", "${shown.size} of ${customers.size}")
+                    KeyValue("Active", "${shown.count { statusText(it) == "Active" }}")
+                    KeyValue("Expired", "${shown.count { statusText(it) == "Expired" }}")
+                    KeyValue("Not started", "${shown.count { statusText(it) == "Not started" }}")
+                    KeyValue("Paid by cash", "${shown.count { it.payStatus == "CASH" }}")
+                    KeyValue("Paid online", "${shown.count { it.payStatus == "ONLINE" }}")
+                    KeyValue("Unpaid", "${shown.count { it.payStatus == "UNPAID" }}")
+                    KeyValue("Absent days added (total)", "${shown.sumOf { it.absentDays }}")
                 }
             }
         }
 
+        // ---------- export ----------
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(modifier = Modifier.fillMaxWidth(), onClick = {
                     csvSaver(
                         "Report_${if (preset == "ALL") "all_time" else "${from}_to_${to}"}.csv",
-                        csvWriter(fullCsv("Report: $periodText" + (if (selected != null) " | ${selected.name}" else ""), shown, logs)),
+                        csvWriter(fullCsv("Report: $periodText", shown, logs)),
                         null
                     )
                 }) { Text("Export this report (CSV)") }
@@ -140,38 +146,119 @@ fun ReportScreen() {
             }
         }
 
-        item { Text("Customers (${shown.size})", style = MaterialTheme.typography.titleMedium) }
-        items(shown, key = { "c${it.id}" }) { c ->
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(c.name, style = MaterialTheme.typography.titleMedium)
-                    Text("${c.phone} • ${c.diet} • ${planLabel(c.plan)}")
-                    Text("${pretty(c.startDate)} to ${pretty(c.endDate)} • ${statusText(c)}")
-                    Text("${payLabel(c.payStatus)} • Absent days added: ${c.absentDays}")
-                    Text("Meals in this report: ${counts[c.id] ?: 0}")
-                    TextButton(onClick = {
+        // ---------- customers table ----------
+        item {
+            Text(
+                "Customers (${shown.size})",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+            Text(
+                "Tap a row for Export / Edit / Delete. Swipe the table sideways to see all columns.",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(bottom = 6.dp)
+            )
+        }
+        item { TableRow(custHead, custW, custScroll, header = true) }
+        if (shown.isEmpty()) {
+            item { Text("No customers match.", Modifier.padding(8.dp)) }
+        }
+        itemsIndexed(shown, key = { _, c -> "c${c.id}" }) { i, c ->
+            TableRow(
+                cells = listOf(
+                    "${i + 1}", c.name, c.phone,
+                    if (c.plan == "DOUBLE") "Double" else "Single",
+                    pretty(c.startDate), pretty(c.endDate), statusText(c),
+                    payLabel(c.payStatus), "${c.absentDays}", "${counts[c.id] ?: 0}"
+                ),
+                widths = custW, scroll = custScroll, shaded = i % 2 == 1,
+                onClick = { actionFor = c }
+            )
+        }
+
+        // ---------- meal history table ----------
+        item {
+            Text(
+                "Meal history (${logs.size})",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(top = 20.dp, bottom = 6.dp)
+            )
+        }
+        item { TableRow(logHead, logW, logScroll, header = true) }
+        if (logs.isEmpty()) {
+            item { Text("No meals in this period.", Modifier.padding(8.dp)) }
+        }
+        itemsIndexed(logs, key = { _, l -> "l${l.id}" }) { i, l ->
+            TableRow(
+                cells = listOf(
+                    "${i + 1}", pretty(l.date), timeText(l.time), l.name, l.phone,
+                    mealLabel(l.meal), if (l.manual) "Manual" else "QR scan"
+                ),
+                widths = logW, scroll = logScroll, shaded = i % 2 == 1
+            )
+        }
+    }
+
+    // ---------- row actions ----------
+    actionFor?.let { c ->
+        AlertDialog(
+            onDismissRequest = { actionFor = null },
+            title = { Text(c.name) },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { actionFor = null }) { Text("Close") } },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(modifier = Modifier.fillMaxWidth(), onClick = {
+                        actionFor = null
                         scope.launch {
                             val ls = dao.logsOfCustomer(c.id)
                             csvSaver("Customer_${safeName(c.name)}.csv", csvWriter(customerCsv(c, ls)), null)
                         }
-                    }) { Text("Export this customer (all dates)") }
+                    }) { Text("Export customer data") }
+                    OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {
+                        actionFor = null
+                        onEdit(c.id)
+                    }) { Text("Edit") }
+                    Button(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        onClick = { actionFor = null; deleteFor = c }
+                    ) { Text("Delete") }
                 }
             }
-        }
+        )
+    }
 
-        item { Text("Meal history (${logs.size})", style = MaterialTheme.typography.titleMedium) }
-        if (logs.isEmpty()) {
-            item { Text("No meals in this period.") }
-        }
-        items(logs, key = { "l${it.id}" }) { l ->
-            Column {
-                Text(
-                    "${pretty(l.date)}  ${timeText(l.time)} • ${l.name} • ${mealLabel(l.meal)}" +
-                        (if (l.manual) " (manual)" else ""),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                HorizontalDivider(Modifier.padding(top = 6.dp))
+    deleteFor?.let { c ->
+        AlertDialog(
+            onDismissRequest = { deleteFor = null },
+            title = { Text("Delete ${c.name}?") },
+            confirmButton = {},
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("This removes the customer and all their meal history from the database.")
+                    Button(modifier = Modifier.fillMaxWidth(), onClick = {
+                        deleteFor = null
+                        scope.launch {
+                            val ls = dao.logsOfCustomer(c.id)
+                            csvSaver(
+                                "Customer_${safeName(c.name)}.csv",
+                                csvWriter(customerCsv(c, ls)),
+                                { scope.launch { deleteCustomerAll(dao, c.id) } }
+                            )
+                        }
+                    }) { Text("Download & Delete") }
+                    Button(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        onClick = {
+                            deleteFor = null
+                            scope.launch { deleteCustomerAll(dao, c.id) }
+                        }
+                    ) { Text("Delete") }
+                    TextButton(modifier = Modifier.fillMaxWidth(), onClick = { deleteFor = null }) { Text("Cancel") }
+                }
             }
-        }
+        )
     }
 }
