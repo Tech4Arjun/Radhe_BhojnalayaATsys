@@ -5,8 +5,11 @@
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
     <application
+    <application
         android:allowBackup="true"
-        android:label="Mess Attendance"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="Lucky Mesh"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
             android:name=".MainActivity"
