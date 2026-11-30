@@ -42,6 +42,14 @@ data class LogRow(
 
 @Dao
 interface AppDao {
+    @Insert suspend fun insertCustomers(list: List<Customer>)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertLogs(list: List<MealLog>)
+    @Query("DELETE FROM MealLog") suspend fun clearLogs()
+    @Query("DELETE FROM Customer") suspend fun clearCustomers()
+    @Query("DELETE FROM PayMethod") suspend fun clearPay()
+    @Query("SELECT * FROM PayMethod ORDER BY id") suspend fun payMethodsOnce(): List<PayMethod>
+    @Query("SELECT * FROM MealLog ORDER BY id") suspend fun logsRaw(): List<MealLog>
+    
     @Insert suspend fun insertCustomer(c: Customer): Long
     @Update suspend fun updateCustomer(c: Customer)
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertLog(l: MealLog): Long
