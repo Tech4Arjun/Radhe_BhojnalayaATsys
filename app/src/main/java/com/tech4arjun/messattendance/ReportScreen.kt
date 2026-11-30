@@ -99,34 +99,7 @@ fun ReportScreen(onEdit: (Long) -> Unit) {
                 }
             }
         }
-
-        // ---------- summary ----------
-        item {
-            Card(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
-                Column(Modifier.padding(12.dp)) {
-                    Text("Summary", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(4.dp))
-                    KeyValue("Period", periodText)
-                    KeyValue("Total meals served", "${logs.size}")
-                    KeyValue("Single-plan meals", "${logs.count { it.meal == "MEAL" }}")
-                    KeyValue("Morning meals", "${logs.count { it.meal == "MORNING" }}")
-                    KeyValue("Evening meals", "${logs.count { it.meal == "EVENING" }}")
-                    KeyValue("Customers who ate", "${logs.map { it.customerId }.distinct().size}")
-                    KeyValue("Manual entries", "${logs.count { it.manual }}")
-                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                    KeyValue("Customers shown", "${shown.size} of ${customers.size}")
-                    KeyValue("Active", "${shown.count { statusText(it) == "Active" }}")
-                    KeyValue("Expired", "${shown.count { statusText(it) == "Expired" }}")
-                    KeyValue("Not started", "${shown.count { statusText(it) == "Not started" }}")
-                    KeyValue("Paid by cash", "${shown.count { it.payStatus == "CASH" }}")
-                    KeyValue("Paid online", "${shown.count { it.payStatus == "ONLINE" }}")
-                    KeyValue("Unpaid", "${shown.count { it.payStatus == "UNPAID" }}")
-                    KeyValue("Absent days added (total)", "${shown.sumOf { it.absentDays }}")
-                }
-            }
-        }
-
-        // ---------- export ----------
+ // ---------- export ----------
         item {
             Column(Modifier.padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(modifier = Modifier.fillMaxWidth(), onClick = {
