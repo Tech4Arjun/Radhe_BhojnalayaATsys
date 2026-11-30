@@ -22,28 +22,49 @@ import java.time.LocalDate
 
 @Composable
 fun CustomersScreen(onAdd: () -> Unit, onOpen: (Long) -> Unit) {
-    val dao = AppDb.get(LocalContext.current).dao()
+    val ctx = LocalContext.current
+    val dao = remember { AppDb.get(ctx).dao() }
+    val scope = rememberCoroutineScope()
     val flow = remember { dao.customers() }
-    val list by flow.collectAsState(initial = emptyList())
+    val all by flow.collectAsState(initial = emptyList())
+    var f by remember { mutableStateOf(CustFilter()) }
+    var renewFor by remember { mutableStateOf<Customer?>(null) }
+    val list = applyFilter(all, f)
 
     Box(Modifier.fillMaxSize()) {
-        if (list.isEmpty()) {
-            Text("No customers yet. Tap + Add customer.", Modifier.align(Alignment.Center).padding(24.dp))
-        }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 88.dp)) {
-            items(list, key = { it.id }) { c ->
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 88.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            item { FilterBar(f = f, onChange = { f = it }, months = expiryMonths(all)) }
+            item { Text("${list.size} of ${all.size} customers", style = MaterialTheme.typography.bodySmall) }
+            if (all.isEmpty()) {
+                item { Text("No customers yet. Tap + Add customer.") }
+            }
+            items(list, key = { "c${it.id}" }) { c ->
                 val left = daysLeft(c.endDate)
                 val st = statusText(c)
-                val warn = st != "Active" || left <= 3 || c.payStatus == "UNPAID"
-                Card(Modifier.fillMaxWidth().padding(bottom = 8.dp).clickable { onOpen(c.id) }) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(c.name, style = MaterialTheme.typography.titleMedium)
-                        Text("${c.phone} • ${planLabel(c.plan)}")
-                        Text(
-                            "$st • " + (if (left > 0) "$left days left" else "ended ${pretty(c.endDate)}") +
-                                " • ${payLabel(c.payStatus)}",
-                            color = if (warn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                        )
+                Card(Modifier.fillMaxWidth().clickable { onOpen(c.id) }) {
+                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
+                        Column(Modifier.weight(1f)) {
+                            Text(c.name, style = MaterialTheme.typography.titleMedium)
+                            Text(c.phone, style = MaterialTheme.typography.bodySmall)
+                            Spacer(Modifier.height(6.dp))
+                            KeyValue("Meal plan", planLabel(c.plan))
+                            KeyValue("Period", "${pretty(c.startDate)} - ${pretty(c.endDate)}")
+                            KeyValue(
+                                "Status",
+                                st + (if (left > 0) " ($left days left)" else ""),
+                                warn = st != "Active" || left <= 3
+                            )
+                            KeyValue("Payment", payLabel(c.payStatus), warn = c.payStatus == "UNPAID")
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = { renewFor = c },
+                            contentPadding = PaddingValues(horizontal = 12.dp)
+                        ) { Text("Renew") }
                     }
                 }
             }
@@ -51,6 +72,26 @@ fun CustomersScreen(onAdd: () -> Unit, onOpen: (Long) -> Unit) {
         ExtendedFloatingActionButton(
             onClick = onAdd, modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)
         ) { Text("+ Add customer") }
+    }
+
+    renewFor?.let { c ->
+        val (ns, ne) = renewPeriod(c)
+        AlertDialog(
+            onDismissRequest = { renewFor = null },
+            title = { Text("Renew ${c.name}?") },
+            text = { Text("New period: ${pretty(ns)} to ${pretty(ne)}.\nPayment will be set to Unpaid.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    renewFor = null
+                    scope.launch {
+                        dao.updateCustomer(
+                            c.copy(startDate = ns.toString(), endDate = ne.toString(), payStatus = "UNPAID")
+                        )
+                    }
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { renewFor = null }) { Text("Cancel") } }
+        )
     }
 }
 
@@ -144,18 +185,16 @@ fun CustomerFormScreen(editId: Long?, onDone: () -> Unit) {
 }
 
 @Composable
-fun DetailScreen(id: Long, onEdit: () -> Unit, onBack: () -> Unit) {
+fun DetailScreen(id: Long, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val dao = remember { AppDb.get(ctx).dao() }
     val scope = rememberCoroutineScope()
     val pngSaver = rememberFileSaver("image/png")
-    val csvSaver = rememberFileSaver("text/csv")
 
     var customer by remember { mutableStateOf<Customer?>(null) }
     var taken by remember { mutableStateOf<List<String>>(emptyList()) }
     var msg by remember { mutableStateOf("") }
     var absent by remember { mutableStateOf("") }
-    var showDelete by remember { mutableStateOf(false) }
 
     suspend fun load() {
         customer = dao.customer(id)
@@ -175,9 +214,21 @@ fun DetailScreen(id: Long, onEdit: () -> Unit, onBack: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(c.name, style = MaterialTheme.typography.headlineSmall)
-        Text("${c.phone} • ${c.diet} • ${planLabel(c.plan)}")
-        Text("${pretty(c.startDate)} to ${pretty(c.endDate)}  (${statusText(c)}, ${if (left > 0) "$left days left" else "ended"})")
-        Text("${payLabel(c.payStatus)} • Absent days added so far: ${c.absentDays}")
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp)) {
+                KeyValue("Phone", c.phone)
+                KeyValue("Diet", c.diet)
+                KeyValue("Meal plan", planLabel(c.plan))
+                KeyValue("Period", "${pretty(c.startDate)} - ${pretty(c.endDate)}")
+                KeyValue(
+                    "Status",
+                    statusText(c) + (if (left > 0) " ($left days left)" else ""),
+                    warn = statusText(c) != "Active"
+                )
+                KeyValue("Payment", payLabel(c.payStatus), warn = c.payStatus == "UNPAID")
+                KeyValue("Absent days added", "${c.absentDays}")
+            }
+        }
 
         Image(card.asImageBitmap(), contentDescription = "QR code", modifier = Modifier.size(260.dp, 312.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -238,72 +289,6 @@ fun DetailScreen(id: Long, onEdit: () -> Unit, onBack: () -> Unit) {
             onChange = { s -> scope.launch { dao.updateCustomer(c.copy(payStatus = s)); load() } }
         )
 
-        HorizontalDivider()
-        Button(
-            modifier = Modifier.fillMaxWidth(),
-            onClick = {
-                scope.launch {
-                    val today = LocalDate.now()
-                    val oldEnd = LocalDate.parse(c.endDate)
-                    val ns = if (oldEnd.plusDays(1).isAfter(today)) oldEnd.plusDays(1) else today
-                    val ne = calendarEnd(ns)
-                    dao.updateCustomer(c.copy(startDate = ns.toString(), endDate = ne.toString(), payStatus = "UNPAID"))
-                    msg = "Renewed: ${pretty(ns)} to ${pretty(ne)}. Set payment status."
-                    load()
-                }
-            }
-        ) { Text("Renew for next month") }
-
-        OutlinedButton(
-            modifier = Modifier.fillMaxWidth(),
-            onClick = {
-                scope.launch {
-                    val logs = dao.logsOfCustomer(c.id)
-                    csvSaver("Customer_${safeName(c.name)}.csv", csvWriter(customerCsv(c, logs)), null)
-                }
-            }
-        ) { Text("Export this customer's data (CSV)") }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onEdit) { Text("Edit") }
-            Button(
-                onClick = { showDelete = true },
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-            ) { Text("Delete") }
-        }
         TextButton(onClick = onBack) { Text("Back") }
-    }
-
-    if (showDelete) {
-        AlertDialog(
-            onDismissRequest = { showDelete = false },
-            title = { Text("Delete ${c.name}?") },
-            confirmButton = {},
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("This removes the customer and all their meal history from the database.")
-                    Button(modifier = Modifier.fillMaxWidth(), onClick = {
-                        showDelete = false
-                        scope.launch {
-                            val logs = dao.logsOfCustomer(c.id)
-                            csvSaver(
-                                "Customer_${safeName(c.name)}.csv",
-                                csvWriter(customerCsv(c, logs)),
-                                { scope.launch { deleteCustomerAll(dao, c.id); onBack() } }
-                            )
-                        }
-                    }) { Text("Download & Delete") }
-                    Button(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                        onClick = {
-                            showDelete = false
-                            scope.launch { deleteCustomerAll(dao, c.id); onBack() }
-                        }
-                    ) { Text("Delete") }
-                    TextButton(modifier = Modifier.fillMaxWidth(), onClick = { showDelete = false }) { Text("Cancel") }
-                }
-            }
-        )
     }
 }
