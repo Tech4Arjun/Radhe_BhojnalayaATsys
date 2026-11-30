@@ -87,21 +87,11 @@ fun AppRoot() {
     var screen by remember { mutableStateOf<Screen>(Screen.Tabs) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
-    BackHandler(screen != Screen.Tabs) {
-        val s = screen
-        screen = if (s is Screen.Form && s.id != null) Screen.Detail(s.id) else Screen.Tabs
-    }
+    BackHandler(screen != Screen.Tabs) { screen = Screen.Tabs }
 
     when (val s = screen) {
-        is Screen.Form -> CustomerFormScreen(
-            editId = s.id,
-            onDone = { screen = if (s.id != null) Screen.Detail(s.id) else Screen.Tabs }
-        )
-        is Screen.Detail -> DetailScreen(
-            id = s.id,
-            onEdit = { screen = Screen.Form(s.id) },
-            onBack = { screen = Screen.Tabs }
-        )
+        is Screen.Form -> CustomerFormScreen(editId = s.id, onDone = { screen = Screen.Tabs })
+        is Screen.Detail -> DetailScreen(id = s.id, onBack = { screen = Screen.Tabs })
         Screen.Tabs -> {
             val tabs = listOf("📷" to "Scan", "👥" to "Customers", "📊" to "Report", "💳" to "Payment")
             Scaffold(bottomBar = {
@@ -123,7 +113,7 @@ fun AppRoot() {
                             onAdd = { screen = Screen.Form(null) },
                             onOpen = { screen = Screen.Detail(it) }
                         )
-                        2 -> ReportScreen()
+                        2 -> ReportScreen(onEdit = { screen = Screen.Form(it) })
                         else -> PaymentScreen()
                     }
                 }
