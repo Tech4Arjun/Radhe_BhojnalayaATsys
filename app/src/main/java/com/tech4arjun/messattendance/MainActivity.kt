@@ -47,8 +47,9 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+    ThemeState.load(this)
         setContent {
-            MaterialTheme {
+            AppTheme {
                 Surface(Modifier.fillMaxSize()) { PinGate { AppRoot() } }
             }
         }
