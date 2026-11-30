@@ -197,3 +197,11 @@ fun fullCsv(title: String, customers: List<Customer>, logs: List<LogRow>): Strin
 
 fun customerCsv(c: Customer, logs: List<LogRow>): String =
     fullCsv("Customer report: ${c.name}", listOf(c), logs)
+    
+// New period for "Renew": starts the day after expiry (or today if already expired)
+fun renewPeriod(c: Customer): Pair<LocalDate, LocalDate> {
+    val today = LocalDate.now()
+    val oldEnd = LocalDate.parse(c.endDate)
+    val ns = if (oldEnd.plusDays(1).isAfter(today)) oldEnd.plusDays(1) else today
+    return Pair(ns, calendarEnd(ns))
+}
