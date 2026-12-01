@@ -94,7 +94,7 @@ fun AppRoot() {
         is Screen.Form -> CustomerFormScreen(editId = s.id, onDone = { screen = Screen.Tabs })
         is Screen.Detail -> DetailScreen(id = s.id, onBack = { screen = Screen.Tabs })
         Screen.Tabs -> {
-            val tabs = listOf("📷" to "Scan", "👥" to "Customers", "📊" to "Report", "💳" to "Payment")
+            val tabs = listOf("📷" to "Scan", "👥" to "Customers", "📊" to "Report", "⚙️" to "Settings")
             Scaffold(bottomBar = {
                 NavigationBar {
                     tabs.forEachIndexed { i, t ->
@@ -115,14 +115,13 @@ fun AppRoot() {
                             onOpen = { screen = Screen.Detail(it) }
                         )
                         2 -> ReportScreen(onEdit = { screen = Screen.Form(it) })
-                        else -> PaymentScreen()
+                        else -> SettingsScreen()
                     }
                 }
             }
         }
     }
 }
-
 @Composable
 fun PinGate(content: @Composable () -> Unit) {
     val ctx = LocalContext.current
