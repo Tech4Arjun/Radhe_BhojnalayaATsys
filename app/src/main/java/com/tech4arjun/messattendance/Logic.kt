@@ -171,11 +171,21 @@ suspend fun deleteCustomerAll(dao: AppDao, id: Long) {
 // ---------- CSV ----------
 private fun csvQ(s: String) = "\"" + s.replace("\"", "\"\"") + "\""
 
+// fun customersCsv(list: List<Customer>, counts: Map<Long, Int>): String {
+//     val sb = StringBuilder("ID,Name,Phone,Diet,Plan,Start date,Expiry date,Absent days added,Payment,Meals in this report\n")
+//     list.forEach { c ->
+//         sb.append("${c.id},${csvQ(c.name)},${csvQ(c.phone)},${c.diet},${csvQ(planLabel(c.plan))},")
+//         sb.append("${c.startDate},${c.endDate},${c.absentDays},${csvQ(payLabel(c.payStatus))},${counts[c.id] ?: 0}\n")
+//     }
+//     return sb.toString()
+// }
+fun money(n: Long) = "₹$n"
+
 fun customersCsv(list: List<Customer>, counts: Map<Long, Int>): String {
-    val sb = StringBuilder("ID,Name,Phone,Diet,Plan,Start date,Expiry date,Absent days added,Payment,Meals in this report\n")
+    val sb = StringBuilder("ID,Name,Phone,Diet,Plan,Start date,Expiry date,Absent days added,Payment,Amount due,Meals in this report\n")
     list.forEach { c ->
         sb.append("${c.id},${csvQ(c.name)},${csvQ(c.phone)},${c.diet},${csvQ(planLabel(c.plan))},")
-        sb.append("${c.startDate},${c.endDate},${c.absentDays},${csvQ(payLabel(c.payStatus))},${counts[c.id] ?: 0}\n")
+        sb.append("${c.startDate},${c.endDate},${c.absentDays},${csvQ(payLabel(c.payStatus))},${c.dueAmount},${counts[c.id] ?: 0}\n")
     }
     return sb.toString()
 }
