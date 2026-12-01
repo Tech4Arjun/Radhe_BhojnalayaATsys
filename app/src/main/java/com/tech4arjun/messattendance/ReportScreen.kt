@@ -10,8 +10,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+
+
 
 @Composable
 fun ReportScreen(onEdit: (Long) -> Unit) {
@@ -19,6 +22,7 @@ fun ReportScreen(onEdit: (Long) -> Unit) {
     val dao = remember { AppDb.get(ctx).dao() }
     val scope = rememberCoroutineScope()
     val csvSaver = rememberFileSaver("text/csv")
+    val cs = MaterialTheme.colorScheme
 
     var preset by remember { mutableStateOf("MONTH") }
     var from by remember { mutableStateOf(LocalDate.now().withDayOfMonth(1)) }
@@ -43,8 +47,8 @@ fun ReportScreen(onEdit: (Long) -> Unit) {
 
     val custScroll = rememberScrollState()
     val logScroll = rememberScrollState()
-    val custHead = listOf("#", "Name", "Phone", "Meal plan", "Start", "Expiry", "Status", "Payment", "Absent days", "Meals")
-    val custW = listOf(36.dp, 120.dp, 110.dp, 80.dp, 100.dp, 100.dp, 90.dp, 100.dp, 80.dp, 60.dp)
+    val custHead = listOf("#", "Name", "Phone", "Meal plan", "Start", "Expiry", "Status", "Payment", "Due (₹)", "Absent days", "Meals")
+    val custW = listOf(36.dp, 120.dp, 110.dp, 80.dp, 100.dp, 100.dp, 90.dp, 100.dp, 70.dp, 80.dp, 60.dp)
     val logHead = listOf("#", "Date", "Time", "Customer", "Phone", "Meal", "Entry")
     val logW = listOf(40.dp, 100.dp, 80.dp, 120.dp, 110.dp, 110.dp, 80.dp)
 
@@ -63,78 +67,74 @@ fun ReportScreen(onEdit: (Long) -> Unit) {
 
     LazyColumn(
         Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 32.dp)
+        contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp)
     ) {
-        // ---------- filters ----------
+        item { ScreenHeader("Track every meal", "Reports") }
+
         item {
-            Card(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Report", style = MaterialTheme.typography.headlineSmall)
+            AppCard(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf("TODAY" to "Today", "MONTH" to "This month", "LAST" to "Last month", "ALL" to "All time")
-                            .forEach { (k, v) ->
-                                FilterChip(selected = preset == k, onClick = { setPreset(k) }, label = { Text(v) })
-                            }
+                            .forEach { (k, v) -> AppChip(v, preset == k) { setPreset(k) } }
                     }
                     if (preset != "ALL") {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            DateTile("FROM", pretty(from), Modifier.weight(1f)) {
                                 pickDate(ctx, from) { d ->
                                     from = d; preset = "CUSTOM"
                                     if (to.isBefore(from)) to = from
                                 }
-                            }) { Text("From: ${pretty(from)}") }
-                            OutlinedButton(onClick = {
+                            }
+                            DateTile("TO", pretty(to), Modifier.weight(1f)) {
                                 pickDate(ctx, to) { d ->
                                     to = d; preset = "CUSTOM"
                                     if (to.isBefore(from)) from = to
                                 }
-                            }) { Text("To: ${pretty(to)}") }
+                            }
                         }
                     }
                     FilterBar(f = f, onChange = { f = it }, months = expiryMonths(customers))
                 }
             }
         }
- // ---------- export ----------
+
         item {
-            Column(Modifier.padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(modifier = Modifier.fillMaxWidth(), onClick = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PillButton("Export report", {
                     csvSaver(
                         "Report_${if (preset == "ALL") "all_time" else "${from}_to_${to}"}.csv",
                         csvWriter(fullCsv("Report: $periodText", shown, logs)),
                         null
                     )
-                }) { Text("Export this report (CSV)") }
-                OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {
+                }, Modifier.weight(1f))
+                PillButton("Export all data", {
                     scope.launch {
-                        val cs = dao.customersOnce()
+                        val cs2 = dao.customersOnce()
                         val ls = dao.allLogs()
-                        csvSaver("MessAttendance_ALL_DATA_${todayStr()}.csv", csvWriter(fullCsv("ALL DATA", cs, ls)), null)
+                        csvSaver("MessAttendance_ALL_DATA_${todayStr()}.csv", csvWriter(fullCsv("ALL DATA", cs2, ls)), null)
                     }
-                }) { Text("Export ALL data (everything)") }
+                }, Modifier.weight(1f), kind = "SOFT")
             }
         }
 
         // ---------- customers table ----------
         item {
-            Text(
-                "Customers (${shown.size})",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(top = 6.dp)
-            )
-            Text(
-                "Tap a row for Export / Edit / Delete. Swipe the table sideways to see all columns.",
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(bottom = 6.dp)
-            )
+            Column {
+                SectionHeader("Customers", "${shown.size} items")
+                Text(
+                    "Tap a row for Export / Edit / Delete. Swipe the table sideways to see all columns.",
+                    fontSize = 12.sp, color = cs.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+            }
         }
         item { TableRow(custHead, custW, custScroll, header = true) }
         if (shown.isEmpty()) {
-            item { Text("No customers match.", Modifier.padding(8.dp)) }
+            item { Text("No customers match.", Modifier.padding(8.dp), color = cs.onSurfaceVariant) }
         }
         itemsIndexed(shown, key = { _, c -> "c${c.id}" }) { i, c ->
             TableRow(
@@ -142,7 +142,9 @@ fun ReportScreen(onEdit: (Long) -> Unit) {
                     "${i + 1}", c.name, c.phone,
                     if (c.plan == "DOUBLE") "Double" else "Single",
                     pretty(c.startDate), pretty(c.endDate), statusText(c),
-                    payLabel(c.payStatus), "${c.absentDays}", "${counts[c.id] ?: 0}"
+                    payLabel(c.payStatus),
+                    if (c.payStatus == "UNPAID") "${c.dueAmount}" else "-",
+                    "${c.absentDays}", "${counts[c.id] ?: 0}"
                 ),
                 widths = custW, scroll = custScroll, shaded = i % 2 == 1,
                 onClick = { actionFor = c }
@@ -150,16 +152,10 @@ fun ReportScreen(onEdit: (Long) -> Unit) {
         }
 
         // ---------- meal history table ----------
-        item {
-            Text(
-                "Meal history (${logs.size})",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(top = 20.dp, bottom = 6.dp)
-            )
-        }
+        item { SectionHeader("Meal history", "${logs.size} items") }
         item { TableRow(logHead, logW, logScroll, header = true) }
         if (logs.isEmpty()) {
-            item { Text("No meals in this period.", Modifier.padding(8.dp)) }
+            item { Text("No meals in this period.", Modifier.padding(8.dp), color = cs.onSurfaceVariant) }
         }
         itemsIndexed(logs, key = { _, l -> "l${l.id}" }) { i, l ->
             TableRow(
@@ -181,22 +177,15 @@ fun ReportScreen(onEdit: (Long) -> Unit) {
             dismissButton = { TextButton(onClick = { actionFor = null }) { Text("Close") } },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(modifier = Modifier.fillMaxWidth(), onClick = {
+                    PillButton("Export customer data", {
                         actionFor = null
                         scope.launch {
                             val ls = dao.logsOfCustomer(c.id)
                             csvSaver("Customer_${safeName(c.name)}.csv", csvWriter(customerCsv(c, ls)), null)
                         }
-                    }) { Text("Export customer data") }
-                    OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = {
-                        actionFor = null
-                        onEdit(c.id)
-                    }) { Text("Edit") }
-                    Button(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                        onClick = { actionFor = null; deleteFor = c }
-                    ) { Text("Delete") }
+                    }, Modifier.fillMaxWidth())
+                    PillButton("Edit", { actionFor = null; onEdit(c.id) }, Modifier.fillMaxWidth(), kind = "SOFT")
+                    PillButton("Delete", { actionFor = null; deleteFor = c }, Modifier.fillMaxWidth(), kind = "DANGER")
                 }
             }
         )
@@ -210,7 +199,7 @@ fun ReportScreen(onEdit: (Long) -> Unit) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("This removes the customer and all their meal history from the database.")
-                    Button(modifier = Modifier.fillMaxWidth(), onClick = {
+                    PillButton("Download & Delete", {
                         deleteFor = null
                         scope.launch {
                             val ls = dao.logsOfCustomer(c.id)
@@ -220,16 +209,12 @@ fun ReportScreen(onEdit: (Long) -> Unit) {
                                 { scope.launch { deleteCustomerAll(dao, c.id) } }
                             )
                         }
-                    }) { Text("Download & Delete") }
-                    Button(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                        onClick = {
-                            deleteFor = null
-                            scope.launch { deleteCustomerAll(dao, c.id) }
-                        }
-                    ) { Text("Delete") }
-                    TextButton(modifier = Modifier.fillMaxWidth(), onClick = { deleteFor = null }) { Text("Cancel") }
+                    }, Modifier.fillMaxWidth())
+                    PillButton("Delete", {
+                        deleteFor = null
+                        scope.launch { deleteCustomerAll(dao, c.id) }
+                    }, Modifier.fillMaxWidth(), kind = "DANGER")
+                    PillButton("Cancel", { deleteFor = null }, Modifier.fillMaxWidth(), kind = "SOFT")
                 }
             }
         )
