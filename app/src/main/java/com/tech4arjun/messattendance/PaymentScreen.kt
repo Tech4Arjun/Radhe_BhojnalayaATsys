@@ -24,10 +24,17 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 
-// Unpaid / Cash / Online chips. Online opens your saved payment QR.
+// Unpaid / Cash / Online. Unpaid can remember an amount. Online opens your saved payment QR.
 @Composable
-fun PaymentSection(status: String, onChange: (String) -> Unit) {
+fun PaymentSection(
+    status: String,
+    onChange: (String) -> Unit,
+    amount: String = "",
+    onAmountChange: ((String) -> Unit)? = null
+) {
     val ctx = LocalContext.current
     val dao = remember { AppDb.get(ctx).dao() }
     val flow = remember { dao.payMethods() }
@@ -35,19 +42,23 @@ fun PaymentSection(status: String, onChange: (String) -> Unit) {
     var showQr by remember { mutableStateOf(false) }
     var selected by remember { mutableIntStateOf(0) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Payment", style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = status == "UNPAID", onClick = { onChange("UNPAID") }, label = { Text("Unpaid") })
-            FilterChip(selected = status == "CASH", onClick = { onChange("CASH") }, label = { Text("Paid: Cash") })
-            FilterChip(
-                selected = status == "ONLINE",
-                onClick = { onChange("ONLINE"); showQr = true },
-                label = { Text("Paid: Online") }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Payment", fontWeight = FontWeight.SemiBold)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AppChip("Unpaid", status == "UNPAID") { onChange("UNPAID") }
+            AppChip("Paid: Cash", status == "CASH") { onChange("CASH") }
+            AppChip("Paid: Online", status == "ONLINE") { onChange("ONLINE"); showQr = true }
+        }
+        if (status == "UNPAID" && onAmountChange != null) {
+            AppField(
+                value = amount,
+                onValueChange = { onAmountChange(it.filter(Char::isDigit).take(9)) },
+                label = "Amount due (₹)",
+                keyboardType = KeyboardType.Number
             )
         }
         if (status == "ONLINE") {
-            OutlinedButton(onClick = { showQr = true }) { Text("Show payment QR") }
+            PillButton("Show payment QR", { showQr = true }, kind = "SOFT")
         }
     }
 
@@ -62,17 +73,12 @@ fun PaymentSection(status: String, onChange: (String) -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     if (methods.isEmpty()) {
-                        Text("No payment QR added yet. Add one in the Payment tab.")
+                        Text("No payment QR added yet. Add one in Settings.")
                     } else {
                         val idx = selected.coerceIn(0, methods.size - 1)
                         if (methods.size > 1) {
-                            Row(Modifier.horizontalScroll(rememberScrollState())) {
-                                methods.forEachIndexed { i, m ->
-                                    FilterChip(
-                                        selected = i == idx, onClick = { selected = i },
-                                        label = { Text(m.label) }, modifier = Modifier.padding(end = 6.dp)
-                                    )
-                                }
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                methods.forEachIndexed { i, m -> AppChip(m.label, i == idx) { selected = i } }
                             }
                         }
                         val bmp = remember(methods[idx].path) { loadBitmap(methods[idx].path) }
@@ -89,107 +95,5 @@ fun PaymentSection(status: String, onChange: (String) -> Unit) {
                 }
             }
         )
-    }
-}
-
-@Composable
-fun PaymentScreen() {
-    val ctx = LocalContext.current
-    val dao = remember { AppDb.get(ctx).dao() }
-    val scope = rememberCoroutineScope()
-    val flow = remember { dao.payMethods() }
-    val methods by flow.collectAsState(initial = emptyList())
-    var label by remember { mutableStateOf("") }
-    var uri by remember { mutableStateOf<Uri?>(null) }
-    var msg by remember { mutableStateOf("") }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u -> uri = u }
-
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Payment methods", style = MaterialTheme.typography.headlineSmall)
-                Text("Add your UPI / bank QR as an image (PNG, JPG, WEBP...). It opens when you choose Paid: Online.")
-            }
-        }
-        item {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Add new QR", style = MaterialTheme.typography.titleMedium)
-                    OutlinedTextField(
-                        value = label, onValueChange = { label = it },
-                        label = { Text("Name (e.g. PhonePe, GPay)") },
-                        singleLine = true, modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedButton(onClick = { picker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (uri == null) "Choose QR image" else "Image selected ✓ (tap to change)")
-                    }
-                    Button(
-                        enabled = label.isNotBlank() && uri != null,
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = {
-                            uri?.let { u ->
-                                scope.launch {
-                                    val path = withContext(Dispatchers.IO) {
-                                        try {
-                                            val dir = File(ctx.filesDir, "pay")
-                                            dir.mkdirs()
-                                            val f = File(dir, "pay_${System.currentTimeMillis()}")
-                                            ctx.contentResolver.openInputStream(u)?.use { input ->
-                                                FileOutputStream(f).use { out -> input.copyTo(out) }
-                                            }
-                                            if (f.length() > 0 && loadBitmap(f.absolutePath) != null) {
-                                                f.absolutePath
-                                            } else {
-                                                f.delete()
-                                                null
-                                            }
-                                        } catch (e: Exception) {
-                                            null
-                                        }
-                                    }
-                                    if (path != null) {
-                                        dao.insertPay(PayMethod(label = label.trim(), path = path))
-                                        label = ""
-                                        uri = null
-                                        msg = "Saved"
-                                    } else {
-                                        msg = "Could not read that image"
-                                    }
-                                }
-                            }
-                        }
-                    ) { Text("Save payment method") }
-                    if (msg.isNotEmpty()) Text(msg)
-                }
-            }
-        }
-        items(methods, key = { it.id }) { m ->
-            Card(Modifier.fillMaxWidth()) {
-                Column(
-                    Modifier.padding(12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(m.label, style = MaterialTheme.typography.titleMedium)
-                    val bmp = remember(m.path) { loadBitmap(m.path, 700) }
-                    if (bmp != null) {
-                        Image(
-                            bmp.asImageBitmap(), contentDescription = m.label,
-                            modifier = Modifier.heightIn(max = 240.dp), contentScale = ContentScale.Fit
-                        )
-                    }
-                    OutlinedButton(onClick = {
-                        scope.launch {
-                            File(m.path).delete()
-                            dao.deletePay(m.id)
-                        }
-                    }) { Text("Delete") }
-                }
-            }
-        }
     }
 }
