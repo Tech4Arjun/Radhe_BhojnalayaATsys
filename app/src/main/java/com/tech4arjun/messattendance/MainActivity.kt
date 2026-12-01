@@ -7,9 +7,12 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -17,11 +20,16 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,10 +55,12 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-    ThemeState.load(this)
+        ThemeState.load(this)
         setContent {
             AppTheme {
-                Surface(Modifier.fillMaxSize()) { PinGate { AppRoot() } }
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    PinGate { AppRoot() }
+                }
             }
         }
     }
@@ -84,6 +94,59 @@ sealed class Screen {
 }
 
 @Composable
+fun RowScope.NavItem(emoji: String, label: String, selected: Boolean, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Column(
+        Modifier.weight(1f).fillMaxHeight().clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            Modifier.clip(RoundedCornerShape(50))
+                .background(if (selected) cs.primaryContainer else Color.Transparent)
+                .padding(horizontal = 14.dp, vertical = 2.dp)
+        ) { Text(emoji, fontSize = 20.sp) }
+        Text(
+            label, fontSize = 11.sp,
+            color = if (selected) cs.primary else cs.onSurfaceVariant,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+        )
+    }
+}
+
+// bottom bar with a floating + in the middle (like the reference)
+@Composable
+fun BottomBar(tab: Int, onTab: (Int) -> Unit, onAdd: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    Box(Modifier.fillMaxWidth().height(88.dp + inset)) {
+        Surface(
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+            color = cs.surface,
+            shadowElevation = 12.dp,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth().navigationBarsPadding().height(64.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                NavItem("📷", "Scan", tab == 0) { onTab(0) }
+                NavItem("👥", "Customers", tab == 1) { onTab(1) }
+                Spacer(Modifier.weight(1f))
+                NavItem("📊", "Report", tab == 2) { onTab(2) }
+                NavItem("⚙️", "Settings", tab == 3) { onTab(3) }
+            }
+        }
+        Box(
+            Modifier.align(Alignment.TopCenter).size(56.dp)
+                .shadow(8.dp, CircleShape).clip(CircleShape).background(cs.primary)
+                .clickable(onClick = onAdd),
+            contentAlignment = Alignment.Center
+        ) { Text("+", color = cs.onPrimary, fontSize = 30.sp) }
+    }
+}
+
+@Composable
 fun AppRoot() {
     var screen by remember { mutableStateOf<Screen>(Screen.Tabs) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -94,25 +157,22 @@ fun AppRoot() {
         is Screen.Form -> CustomerFormScreen(editId = s.id, onDone = { screen = Screen.Tabs })
         is Screen.Detail -> DetailScreen(id = s.id, onBack = { screen = Screen.Tabs })
         Screen.Tabs -> {
-            val tabs = listOf("📷" to "Scan", "👥" to "Customers", "📊" to "Report", "⚙️" to "Settings")
-            Scaffold(bottomBar = {
-                NavigationBar {
-                    tabs.forEachIndexed { i, t ->
-                        NavigationBarItem(
-                            selected = tab == i,
-                            onClick = { tab = i },
-                            icon = { Text(t.first) },
-                            label = { Text(t.second) }
-                        )
-                    }
+            Scaffold(
+                contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
+                bottomBar = {
+                    BottomBar(
+                        tab = tab,
+                        onTab = { tab = it },
+                        onAdd = { screen = Screen.Form(null) }
+                    )
                 }
-            }) { pad ->
+            ) { pad ->
                 Box(Modifier.padding(pad).statusBarsPadding()) {
                     when (tab) {
                         0 -> ScanScreen()
                         1 -> CustomersScreen(
-                            onAdd = { screen = Screen.Form(null) },
-                            onOpen = { screen = Screen.Detail(it) }
+                            onOpen = { screen = Screen.Detail(it) },
+                            onGoReport = { tab = 2 }
                         )
                         2 -> ReportScreen(onEdit = { screen = Screen.Form(it) })
                         else -> SettingsScreen()
@@ -122,6 +182,7 @@ fun AppRoot() {
         }
     }
 }
+
 @Composable
 fun PinGate(content: @Composable () -> Unit) {
     val ctx = LocalContext.current
@@ -141,81 +202,87 @@ fun PinGate(content: @Composable () -> Unit) {
 
     val setup = savedHash == null
     val need = if (setup) len else pinLen
-    val center = LocalTextStyle.current.copy(textAlign = TextAlign.Center)
+    val cs = MaterialTheme.colorScheme
 
-    Column(
-        Modifier.fillMaxSize().systemBarsPadding().padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            if (setup) "Create your account" else "Welcome back, $owner",
-            style = MaterialTheme.typography.headlineSmall,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(16.dp))
-
-        if (setup) {
-            OutlinedTextField(
-                value = name, onValueChange = { name = it },
-                label = { Text("Your name") }, singleLine = true,
-                textStyle = center, modifier = Modifier.fillMaxWidth()
+    Box(Modifier.fillMaxSize().background(cs.primary).systemBarsPadding().padding(20.dp)) {
+        Column(
+            Modifier.align(Alignment.Center).verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                APP_NAME, color = cs.onPrimary, textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold
             )
-            Spacer(Modifier.height(12.dp))
-            Text("PIN length")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = len == 4, onClick = { len = 4; pin = ""; pin2 = "" }, label = { Text("4 digits") })
-                FilterChip(selected = len == 6, onClick = { len = 6; pin = ""; pin2 = "" }, label = { Text("6 digits") })
-            }
-            Spacer(Modifier.height(12.dp))
-        }
+            Text("Mess attendance", color = cs.onPrimary.copy(alpha = 0.8f))
+            Spacer(Modifier.height(24.dp))
 
-        OutlinedTextField(
-            value = pin,
-            onValueChange = { if (it.length <= need && it.all(Char::isDigit)) pin = it },
-            label = { Text(if (setup) "Create PIN" else "Enter PIN") },
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-            singleLine = true, textStyle = center, modifier = Modifier.fillMaxWidth()
-        )
-        if (setup) {
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = pin2,
-                onValueChange = { if (it.length <= need && it.all(Char::isDigit)) pin2 = it },
-                label = { Text("Confirm PIN") },
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                singleLine = true, textStyle = center, modifier = Modifier.fillMaxWidth()
-            )
-        }
-        if (err.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            Text(err, color = MaterialTheme.colorScheme.error)
-        }
-        Spacer(Modifier.height(16.dp))
-        Button(modifier = Modifier.fillMaxWidth(), onClick = {
-            if (setup) {
-                if (name.isBlank()) {
-                    err = "Enter your name"
-                } else if (pin.length != len) {
-                    err = "PIN must be $len digits"
-                } else if (pin != pin2) {
-                    err = "PINs do not match"
-                } else {
-                    val h = sha256("mess:$pin")
-                    prefs.edit().putString("owner", name.trim()).putInt("pin_len", len)
-                        .putString("pin_hash", h).apply()
-                    owner = name.trim(); pinLen = len; savedHash = h
-                    unlocked = true
-                }
-            } else {
-                if (sha256("mess:$pin") == savedHash) {
-                    unlocked = true
-                } else {
-                    err = "Wrong PIN"; pin = ""
+            AppCard(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.padding(20.dp).fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        if (setup) "Create your account" else "Welcome back, $owner",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center
+                    )
+                    if (setup) {
+                        AppField(name, { name = it }, "Your name", center = true)
+                        Text("PIN length", fontSize = 12.sp, color = cs.onSurfaceVariant)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AppChip("4 digits", len == 4) { len = 4; pin = ""; pin2 = "" }
+                            AppChip("6 digits", len == 6) { len = 6; pin = ""; pin2 = "" }
+                        }
+                    }
+                    AppField(
+                        pin,
+                        { if (it.length <= need && it.all(Char::isDigit)) pin = it },
+                        if (setup) "Create PIN" else "Enter PIN",
+                        keyboardType = KeyboardType.NumberPassword,
+                        visual = PasswordVisualTransformation(),
+                        center = true
+                    )
+                    if (setup) {
+                        AppField(
+                            pin2,
+                            { if (it.length <= need && it.all(Char::isDigit)) pin2 = it },
+                            "Confirm PIN",
+                            keyboardType = KeyboardType.NumberPassword,
+                            visual = PasswordVisualTransformation(),
+                            center = true
+                        )
+                    }
+                    if (err.isNotEmpty()) Text(err, color = cs.error)
+                    PillButton(
+                        if (setup) "Create account" else "Unlock",
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            if (setup) {
+                                if (name.isBlank()) {
+                                    err = "Enter your name"
+                                } else if (pin.length != len) {
+                                    err = "PIN must be $len digits"
+                                } else if (pin != pin2) {
+                                    err = "PINs do not match"
+                                } else {
+                                    val h = sha256("mess:$pin")
+                                    prefs.edit().putString("owner", name.trim()).putInt("pin_len", len)
+                                        .putString("pin_hash", h).apply()
+                                    owner = name.trim(); pinLen = len; savedHash = h
+                                    unlocked = true
+                                }
+                            } else {
+                                if (sha256("mess:$pin") == savedHash) {
+                                    unlocked = true
+                                } else {
+                                    err = "Wrong PIN"; pin = ""
+                                }
+                            }
+                        }
+                    )
                 }
             }
-        }) { Text(if (setup) "Create account" else "Unlock") }
+        }
     }
 }
