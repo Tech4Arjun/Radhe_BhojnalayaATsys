@@ -1,5 +1,7 @@
 package com.tech4arjun.messattendance
 
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import android.content.Context
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
@@ -15,6 +17,7 @@ data class Customer(
     val endDate: String,
     val absentDays: Int = 0,
     val payStatus: String = "UNPAID",    // UNPAID, CASH, ONLINE
+    @ColumnInfo(defaultValue = "0") val dueAmount: Long = 0,
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -88,7 +91,26 @@ interface AppDao {
     @Query("DELETE FROM PayMethod WHERE id = :id") suspend fun deletePay(id: Long)
 }
 
-@Database(entities = [Customer::class, MealLog::class, PayMethod::class], version = 2, exportSchema = false)
+// @Database(entities = [Customer::class, MealLog::class, PayMethod::class], version = 2, exportSchema = false)
+// abstract class AppDb : RoomDatabase() {
+//     abstract fun dao(): AppDao
+
+//     companion object {
+//         @Volatile private var inst: AppDb? = null
+//         fun get(ctx: Context): AppDb = inst ?: synchronized(this) {
+//             inst ?: Room.databaseBuilder(ctx.applicationContext, AppDb::class.java, "mess.db")
+//                 .fallbackToDestructiveMigration()
+//                 .build().also { inst = it }
+//         }
+//     }
+// }
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE Customer ADD COLUMN dueAmount INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+@Database(entities = [Customer::class, MealLog::class, PayMethod::class], version = 3, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun dao(): AppDao
 
@@ -96,6 +118,7 @@ abstract class AppDb : RoomDatabase() {
         @Volatile private var inst: AppDb? = null
         fun get(ctx: Context): AppDb = inst ?: synchronized(this) {
             inst ?: Room.databaseBuilder(ctx.applicationContext, AppDb::class.java, "mess.db")
+                .addMigrations(MIGRATION_2_3)
                 .fallbackToDestructiveMigration()
                 .build().also { inst = it }
         }
