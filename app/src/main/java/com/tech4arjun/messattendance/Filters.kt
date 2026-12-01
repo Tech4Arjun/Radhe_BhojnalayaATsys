@@ -1,19 +1,23 @@
 package com.tech4arjun.messattendance
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 
@@ -21,7 +25,7 @@ data class CustFilter(
     val query: String = "",
     val sort: String = "NAME",     // NAME, EXPIRY, PLAN, PAY
     val plan: String = "ALL",      // ALL, SINGLE, DOUBLE
-    val pay: String = "ALL",       // ALL, UNPAID, CASH, ONLINE
+    val pay: String = "ALL",       // ALL, CASH, ONLINE, UNPAID
     val month: String = "ALL"      // ALL or yyyy-MM (expiry month)
 )
 
@@ -61,9 +65,16 @@ fun MenuButton(
     onSelect: (String) -> Unit
 ) {
     var open by remember { mutableStateOf(false) }
+    val cs = MaterialTheme.colorScheme
     Box {
-        OutlinedButton(onClick = { open = true }) {
-            Text("$title: ${options.firstOrNull { it.first == selected }?.second ?: selected} ▾")
+        OutlinedButton(
+            onClick = { open = true },
+            shape = RoundedCornerShape(50),
+            colors = ButtonDefaults.outlinedButtonColors(containerColor = cs.surface),
+            border = BorderStroke(1.dp, cs.outlineVariant),
+            contentPadding = PaddingValues(horizontal = 14.dp)
+        ) {
+            Text("$title: ${options.firstOrNull { it.first == selected }?.second ?: selected} ▾", fontSize = 12.sp)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { (k, v) ->
@@ -75,36 +86,30 @@ fun MenuButton(
 
 @Composable
 fun FilterBar(f: CustFilter, onChange: (CustFilter) -> Unit, months: List<String>) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        OutlinedTextField(
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        AppField(
             value = f.query,
             onValueChange = { onChange(f.copy(query = it)) },
-            label = { Text("Search name or phone") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+            label = "Search name or phone"
         )
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Sort:")
-            listOf("NAME" to "Name", "EXPIRY" to "Expiry", "PLAN" to "Meal plan", "PAY" to "Payment")
-                .forEach { (k, v) ->
-                    FilterChip(selected = f.sort == k, onClick = { onChange(f.copy(sort = k)) }, label = { Text(v) })
-                }
-        }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            MenuButton("Meal", listOf("ALL" to "All", "SINGLE" to "Single", "DOUBLE" to "Double"), f.plan) {
-                onChange(f.copy(plan = it))
-            }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MenuButton(
+                "Sort",
+                listOf("NAME" to "Name", "EXPIRY" to "Expiry", "PLAN" to "Meal plan", "PAY" to "Payment"),
+                f.sort
+            ) { onChange(f.copy(sort = it)) }
+            MenuButton(
+                "Meal plan",
+                listOf("ALL" to "All", "SINGLE" to "Single (1 time)", "DOUBLE" to "Double (2 time)"),
+                f.plan
+            ) { onChange(f.copy(plan = it)) }
             MenuButton(
                 "Payment",
-                listOf("ALL" to "All", "UNPAID" to "Unpaid", "CASH" to "Cash", "ONLINE" to "Online"),
+                listOf("ALL" to "All", "CASH" to "Paid (Cash)", "ONLINE" to "Online", "UNPAID" to "Unpaid"),
                 f.pay
             ) { onChange(f.copy(pay = it)) }
             MenuButton(
-                "Expiry month",
+                "Expiry",
                 listOf("ALL" to "All") + months.map { it to monthLabel(it) },
                 f.month
             ) { onChange(f.copy(month = it)) }
@@ -114,12 +119,12 @@ fun FilterBar(f: CustFilter, onChange: (CustFilter) -> Unit, months: List<String
 
 @Composable
 fun KeyValue(k: String, v: String, warn: Boolean = false) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         Text(k, Modifier.weight(0.4f), style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(v, Modifier.weight(0.6f), style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
-            color = if (warn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+            color = if (warn) AccentPink else MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -133,19 +138,23 @@ fun TableRow(
     shaded: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
+    val cs = MaterialTheme.colorScheme
     val bg = when {
-        header -> MaterialTheme.colorScheme.primaryContainer
-        shaded -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-        else -> MaterialTheme.colorScheme.surface
+        header -> cs.primaryContainer
+        shaded -> cs.surfaceVariant.copy(alpha = 0.6f)
+        else -> cs.surface
     }
-    val base = if (onClick != null) Modifier.fillMaxWidth().clickable { onClick() } else Modifier.fillMaxWidth()
+    var base: Modifier = Modifier.fillMaxWidth()
+    if (header) base = base.clip(RoundedCornerShape(12.dp))
+    if (onClick != null) base = base.clickable { onClick() }
     Row(base.background(bg).horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
         cells.forEachIndexed { i, t ->
             Text(
                 t,
-                modifier = Modifier.width(widths[i]).padding(horizontal = 6.dp, vertical = 8.dp),
+                modifier = Modifier.width(widths[i]).padding(horizontal = 6.dp, vertical = 9.dp),
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = if (header) FontWeight.Bold else FontWeight.Normal,
+                color = if (header) cs.onPrimaryContainer else cs.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
