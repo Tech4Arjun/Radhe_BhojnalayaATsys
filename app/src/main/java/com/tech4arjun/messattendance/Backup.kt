@@ -26,7 +26,9 @@ suspend fun buildBackup(ctx: Context, dao: AppDao): String {
             val o = JSONObject()
             o.put("id", c.id); o.put("name", c.name); o.put("phone", c.phone); o.put("diet", c.diet)
             o.put("plan", c.plan); o.put("startDate", c.startDate); o.put("endDate", c.endDate)
-            o.put("absentDays", c.absentDays); o.put("payStatus", c.payStatus); o.put("createdAt", c.createdAt)
+            o.put("absentDays", c.absentDays)
+            o.put("dueAmount", c.dueAmount)
+            o.put("payStatus", c.payStatus); o.put("createdAt", c.createdAt)
             ca.put(o)
         }
         root.put("customers", ca)
@@ -75,7 +77,8 @@ suspend fun restoreBackup(ctx: Context, dao: AppDao, text: String): String {
                 id = o.getLong("id"), name = o.getString("name"), phone = o.getString("phone"),
                 diet = o.getString("diet"), plan = o.getString("plan"),
                 startDate = o.getString("startDate"), endDate = o.getString("endDate"),
-                absentDays = o.optInt("absentDays", 0), payStatus = o.optString("payStatus", "UNPAID"),
+                absentDays = o.optInt("absentDays", 0),
+                dueAmount = o.optLong("dueAmount", 0L), payStatus = o.optString("payStatus", "UNPAID"),
                 createdAt = o.optLong("createdAt", System.currentTimeMillis())
             )
         )
