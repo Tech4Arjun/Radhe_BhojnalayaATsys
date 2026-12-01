@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-const val APP_NAME = "Radhe Bhojnalaya"
+const val APP_NAME = "Lucky Mesh"
 
 @Composable
 fun AppCard(
