@@ -8,11 +8,17 @@ import androidx.camera.core.*
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
+
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -28,6 +34,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
+
 class PickState(val customer: Customer, val taken: List<String>)
 
 @androidx.annotation.OptIn(ExperimentalGetImage::class)
@@ -37,6 +44,7 @@ fun ScanScreen() {
     val dao = remember { AppDb.get(ctx).dao() }
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
+    val cs = MaterialTheme.colorScheme
 
     var hasCam by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
@@ -115,54 +123,96 @@ fun ScanScreen() {
             Text("Camera permission is needed", Modifier.align(Alignment.Center))
         }
 
-        // double-meal customer: choose which meal
+        // title pill + scan frame
+        Surface(
+            Modifier.align(Alignment.TopCenter).padding(top = 14.dp),
+            shape = RoundedCornerShape(50),
+            color = cs.surface.copy(alpha = 0.92f),
+            shadowElevation = 4.dp
+        ) {
+            Text(
+                "Scan customer QR",
+                Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+                fontWeight = FontWeight.SemiBold, fontSize = 13.sp
+            )
+        }
+        Box(
+            Modifier.align(Alignment.Center).size(240.dp)
+                .border(3.dp, Color.White.copy(alpha = 0.9f), RoundedCornerShape(24.dp))
+        )
+
+        // double-meal customer: choose which meal (big tiles)
         pick?.let { p ->
-            Surface(
-                Modifier.fillMaxSize(),
-                color = MaterialTheme.colorScheme.background.copy(alpha = 0.96f)
+            Box(
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)),
+                contentAlignment = Alignment.Center
             ) {
-                Column(
-                    Modifier.fillMaxSize().padding(24.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(p.customer.name, style = MaterialTheme.typography.headlineMedium)
-                    Text("${daysLeft(p.customer.endDate)} days left")
-                    Spacer(Modifier.height(16.dp))
-                    Text("Which meal?", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(8.dp))
-                    mealOptions(p.customer.plan).forEach { m ->
-                        val done = m in p.taken
-                        Button(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                            enabled = !done,
-                            onClick = {
-                                pick = null
-                                scope.launch { flash(markMeal(dao, p.customer, m, false)) }
+                AppCard(Modifier.padding(24.dp).fillMaxWidth()) {
+                    Column(
+                        Modifier.padding(20.dp).fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(p.customer.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                        Text("${daysLeft(p.customer.endDate)} days left", color = cs.onSurfaceVariant)
+                        Text("Which meal?", fontWeight = FontWeight.SemiBold)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            mealOptions(p.customer.plan).forEach { m ->
+                                val done = m in p.taken
+                                BigTile(
+                                    emoji = if (m == "EVENING") "🌙" else "🌅",
+                                    label = mealLabel(m) + (if (done) " ✓" else ""),
+                                    color = if (m == "EVENING") AccentTeal else cs.primary,
+                                    enabled = !done,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        pick = null
+                                        scope.launch { flash(markMeal(dao, p.customer, m, false)) }
+                                    }
+                                )
                             }
-                        ) { Text(if (done) "${mealLabel(m)} (already taken)" else mealLabel(m)) }
+                        }
+                        PillButton("Cancel", { pick = null; busy.set(false) }, Modifier.fillMaxWidth(), kind = "SOFT")
                     }
-                    TextButton(onClick = { pick = null; busy.set(false) }) { Text("Cancel") }
                 }
             }
         }
 
+        // result card
         result?.let { r ->
             val ok = r is ScanResult.Ok
-            Column(
-                Modifier.fillMaxSize().background(if (ok) Color(0xFF2E7D32) else Color(0xFFC62828)),
-                verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally
+            Box(
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)),
+                contentAlignment = Alignment.Center
             ) {
-                Text(if (ok) "OK" else "DENIED", color = Color.White, fontSize = 48.sp)
-                when (r) {
-                    is ScanResult.Ok -> {
-                        Text(r.name, color = Color.White, fontSize = 28.sp)
-                        Text(r.mealText, color = Color.White, fontSize = 22.sp)
-                        Text("${r.daysLeft} days left", color = Color.White, fontSize = 20.sp)
-                    }
-                    is ScanResult.Fail -> {
-                        r.name?.let { Text(it, color = Color.White, fontSize = 28.sp) }
-                        Text(r.reason, color = Color.White, fontSize = 20.sp)
+                AppCard(Modifier.padding(32.dp).fillMaxWidth()) {
+                    Column(
+                        Modifier.padding(24.dp).fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            Modifier.size(72.dp).clip(CircleShape).background(if (ok) AccentTeal else AccentPink),
+                            contentAlignment = Alignment.Center
+                        ) { Text(if (ok) "✓" else "✕", color = Color.White, fontSize = 36.sp) }
+                        Text(
+                            if (ok) "ALLOWED" else "DENIED",
+                            fontSize = 13.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold,
+                            color = if (ok) AccentTeal else AccentPink
+                        )
+                        when (r) {
+                            is ScanResult.Ok -> {
+                                Text(r.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                                Text(r.mealText)
+                                Text("${r.daysLeft} days left", color = cs.onSurfaceVariant)
+                            }
+                            is ScanResult.Fail -> {
+                                r.name?.let {
+                                    Text(it, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                                }
+                                Text(r.reason, color = cs.onSurfaceVariant)
+                            }
+                        }
                     }
                 }
             }
