@@ -1,143 +1,312 @@
 package com.tech4arjun.messattendance
 
 import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 
+// ---------- small building blocks ----------
+
+@Composable
+fun SettingsHeader(title: String, onBack: (() -> Unit)?) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (onBack != null) {
+            IconButton(onClick = onBack) { Text("←", fontSize = 24.sp) }
+        } else {
+            Spacer(Modifier.width(16.dp))
+        }
+        Text(title, style = MaterialTheme.typography.titleLarge)
+    }
+}
+
+@Composable
+fun SectionLabel(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 24.dp, top = 16.dp, bottom = 4.dp)
+    )
+}
+
+@Composable
+fun IconBubble(emoji: String) {
+    Box(
+        Modifier.size(38.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+        contentAlignment = Alignment.Center
+    ) { Text(emoji, fontSize = 18.sp) }
+}
+
+@Composable
+fun SettingsRow(
+    leading: @Composable () -> Unit,
+    title: String,
+    subtitle: String? = null,
+    onClick: () -> Unit,
+    trailing: @Composable () -> Unit = {
+        Text("›", fontSize = 24.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        leading()
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (subtitle != null) {
+                Text(
+                    subtitle, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        trailing()
+    }
+}
+
+// ---------- settings navigation ----------
+
 @Composable
 fun SettingsScreen() {
+    var page by remember { mutableStateOf("MAIN") }
+    BackHandler(page != "MAIN") { page = "MAIN" }
+
+    when (page) {
+        "PAYMENT" -> PaymentMethodsPage(onBack = { page = "MAIN" })
+        "THEME" -> ThemePage(onBack = { page = "MAIN" })
+        else -> SettingsMain(onOpen = { page = it })
+    }
+}
+
+// ---------- main settings list ----------
+
+@Composable
+fun SettingsMain(onOpen: (String) -> Unit) {
     val ctx = LocalContext.current
     val dao = remember { AppDb.get(ctx).dao() }
     val scope = rememberCoroutineScope()
     val backupSaver = rememberFileSaver("application/json")
-    val flow = remember { dao.payMethods() }
-    val methods by flow.collectAsState(initial = emptyList())
-
-    var label by remember { mutableStateOf("") }
-    var uri by remember { mutableStateOf<Uri?>(null) }
-    var msg by remember { mutableStateOf("") }
-    var backupMsg by remember { mutableStateOf("") }
     var importUri by remember { mutableStateOf<Uri?>(null) }
     var busy by remember { mutableStateOf(false) }
-
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u ->
-        if (u != null) uri = u
-    }
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u != null) importUri = u
     }
 
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        item { Text("Settings", style = MaterialTheme.typography.headlineSmall) }
+    val sysDark = isSystemInDarkTheme()
+    val isDark = when (ThemeState.mode) {
+        "DARK" -> true
+        "LIGHT" -> false
+        else -> sysDark
+    }
+    val modeText = when (ThemeState.mode) { "DARK" -> "Dark"; "LIGHT" -> "Light"; else -> "System" }
+    val paletteText = palettes.firstOrNull { it.key == ThemeState.palette }?.label ?: "Purple"
 
-        // ---------- theme ----------
-        item {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Theme", style = MaterialTheme.typography.titleMedium)
-                    Text("Mode")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("SYSTEM" to "System", "LIGHT" to "Light", "DARK" to "Dark").forEach { (k, v) ->
-                            FilterChip(
-                                selected = ThemeState.mode == k,
-                                onClick = { ThemeState.mode = k; ThemeState.save(ctx) },
-                                label = { Text(v) }
-                            )
-                        }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        SettingsHeader("Settings", null)
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+
+        SettingsRow(
+            leading = { IconBubble("💳") },
+            title = "Payment methods",
+            subtitle = "Add or remove payment QR codes",
+            onClick = { onOpen("PAYMENT") }
+        )
+        SettingsRow(
+            leading = { IconBubble("🌙") },
+            title = "Dark mode",
+            onClick = {
+                ThemeState.mode = if (isDark) "LIGHT" else "DARK"
+                ThemeState.save(ctx)
+            },
+            trailing = {
+                Switch(
+                    checked = isDark,
+                    onCheckedChange = {
+                        ThemeState.mode = if (it) "DARK" else "LIGHT"
+                        ThemeState.save(ctx)
                     }
-                    Text("Color")
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        palettes.forEach { p ->
-                            FilterChip(
-                                selected = ThemeState.palette == p.key,
-                                onClick = { ThemeState.palette = p.key; ThemeState.save(ctx) },
-                                label = { Text(p.label) },
-                                leadingIcon = {
-                                    Box(Modifier.size(14.dp).background(Color(p.lPrimary), CircleShape))
-                                }
+                )
+            }
+        )
+        SettingsRow(
+            leading = { IconBubble("🎨") },
+            title = "Theme & colors",
+            subtitle = "$modeText • $paletteText",
+            onClick = { onOpen("THEME") }
+        )
+
+        SectionLabel("Backup")
+        SettingsRow(
+            leading = { IconBubble("📤") },
+            title = "Export all data",
+            subtitle = "Save customers, history and payment QRs to a file",
+            onClick = {
+                if (!busy) {
+                    scope.launch {
+                        busy = true
+                        try {
+                            val json = buildBackup(ctx, dao)
+                            backupSaver(
+                                "Mess_Backup_${todayStr()}.json",
+                                { out -> out.write(json.toByteArray(Charsets.UTF_8)) },
+                                { Toast.makeText(ctx, "Backup saved. Keep this file safe.", Toast.LENGTH_LONG).show() }
                             )
+                        } catch (e: Exception) {
+                            Toast.makeText(ctx, "Export failed: ${e.message}", Toast.LENGTH_LONG).show()
                         }
+                        busy = false
                     }
                 }
             }
-        }
+        )
+        SettingsRow(
+            leading = { IconBubble("📥") },
+            title = "Import backup",
+            subtitle = "Restore all data from a backup file",
+            onClick = { if (!busy) importPicker.launch(arrayOf("*/*")) }
+        )
+        Spacer(Modifier.height(24.dp))
+    }
 
-        // ---------- backup ----------
-        item {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Backup", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Export saves ALL data (customers, meal history, payment QRs) in one file. " +
-                            "Import it in a new install to get everything back, including working customer QR codes.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Button(
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = {
-                            scope.launch {
-                                busy = true
-                                try {
-                                    val json = buildBackup(ctx, dao)
-                                    backupSaver(
-                                        "Mess_Backup_${todayStr()}.json",
-                                        { out -> out.write(json.toByteArray(Charsets.UTF_8)) },
-                                        { backupMsg = "Backup saved. Keep this file safe and private." }
-                                    )
-                                } catch (e: Exception) {
-                                    backupMsg = "Export failed: ${e.message}"
-                                }
-                                busy = false
+    importUri?.let { u ->
+        AlertDialog(
+            onDismissRequest = { importUri = null },
+            title = { Text("Import backup?") },
+            text = {
+                Text("This will REPLACE all current customers, meal history and payment QRs in this app with the data from the backup file.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    importUri = null
+                    scope.launch {
+                        busy = true
+                        val result = try {
+                            val text = withContext(Dispatchers.IO) {
+                                ctx.contentResolver.openInputStream(u)?.use { String(it.readBytes(), Charsets.UTF_8) }
+                                    ?: throw IllegalStateException("Cannot open the file")
                             }
+                            restoreBackup(ctx, dao, text)
+                        } catch (e: Exception) {
+                            "Import failed: ${e.message}"
                         }
-                    ) { Text("Export all data (backup)") }
-                    OutlinedButton(
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = { importPicker.launch(arrayOf("*/*")) }
-                    ) { Text("Import backup (restore)") }
-                    if (backupMsg.isNotEmpty()) Text(backupMsg)
+                        busy = false
+                        Toast.makeText(ctx, result, Toast.LENGTH_LONG).show()
+                    }
+                }) { Text("Import") }
+            },
+            dismissButton = { TextButton(onClick = { importUri = null }) { Text("Cancel") } }
+        )
+    }
+}
+
+// ---------- theme page ----------
+
+@Composable
+fun ThemePage(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        SettingsHeader("Theme", onBack)
+
+        SectionLabel("Mode")
+        listOf(
+            Triple("SYSTEM", "System default", "📱"),
+            Triple("LIGHT", "Light", "☀️"),
+            Triple("DARK", "Dark", "🌙")
+        ).forEach { (key, name, emoji) ->
+            SettingsRow(
+                leading = { IconBubble(emoji) },
+                title = name,
+                onClick = { ThemeState.mode = key; ThemeState.save(ctx) },
+                trailing = {
+                    if (ThemeState.mode == key) {
+                        Text("✓", fontSize = 22.sp, color = MaterialTheme.colorScheme.primary)
+                    }
                 }
-            }
+            )
         }
 
-        // ---------- payment methods ----------
+        SectionLabel("Color")
+        palettes.forEach { p ->
+            SettingsRow(
+                leading = { Box(Modifier.size(38.dp).background(Color(p.lPrimary), CircleShape)) },
+                title = p.label,
+                onClick = { ThemeState.palette = p.key; ThemeState.save(ctx) },
+                trailing = {
+                    if (ThemeState.palette == p.key) {
+                        Text("✓", fontSize = 22.sp, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            )
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+// ---------- payment methods page ----------
+
+@Composable
+fun PaymentMethodsPage(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val dao = remember { AppDb.get(ctx).dao() }
+    val scope = rememberCoroutineScope()
+    val flow = remember { dao.payMethods() }
+    val methods by flow.collectAsState(initial = emptyList())
+    var label by remember { mutableStateOf("") }
+    var uri by remember { mutableStateOf<Uri?>(null) }
+    var msg by remember { mutableStateOf("") }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u ->
+        if (u != null) uri = u
+    }
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item { SettingsHeader("Payment methods", onBack) }
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Payment methods", style = MaterialTheme.typography.titleLarge)
-                Text("Add your UPI / bank QR as an image. It opens when you choose Paid: Online.")
-            }
+            Text(
+                "Add your UPI / bank QR as an image. It opens when you choose Paid: Online.",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+            )
         }
         item {
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth().padding(16.dp)) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Add new QR", style = MaterialTheme.typography.titleMedium)
                     OutlinedTextField(
@@ -189,9 +358,9 @@ fun SettingsScreen() {
             }
         }
         items(methods, key = { "p${it.id}" }) { m ->
-            Card(Modifier.fillMaxWidth()) {
+            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Column(
-                    Modifier.padding(12.dp),
+                    Modifier.fillMaxWidth().padding(12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -212,34 +381,5 @@ fun SettingsScreen() {
                 }
             }
         }
-    }
-
-    importUri?.let { u ->
-        AlertDialog(
-            onDismissRequest = { importUri = null },
-            title = { Text("Import backup?") },
-            text = {
-                Text("This will REPLACE all current customers, meal history and payment QRs in this app with the data from the backup file.")
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    importUri = null
-                    scope.launch {
-                        busy = true
-                        backupMsg = try {
-                            val text = withContext(Dispatchers.IO) {
-                                ctx.contentResolver.openInputStream(u)?.use { String(it.readBytes(), Charsets.UTF_8) }
-                                    ?: throw IllegalStateException("Cannot open the file")
-                            }
-                            restoreBackup(ctx, dao, text)
-                        } catch (e: Exception) {
-                            "Import failed: ${e.message}"
-                        }
-                        busy = false
-                    }
-                }) { Text("Import") }
-            },
-            dismissButton = { TextButton(onClick = { importUri = null }) { Text("Cancel") } }
-        )
     }
 }
