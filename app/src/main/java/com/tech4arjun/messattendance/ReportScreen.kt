@@ -17,7 +17,7 @@ import java.time.LocalDate
 
 
 @Composable
-fun ReportScreen(onEdit: (Long) -> Unit) {
+fun ReportScreen(onEdit: (Long) -> Unit, onCalendar: (Long) -> Unit) {
     val ctx = LocalContext.current
     val dao = remember { AppDb.get(ctx).dao() }
     val scope = rememberCoroutineScope()
@@ -184,6 +184,7 @@ fun ReportScreen(onEdit: (Long) -> Unit) {
                             csvSaver("Customer_${safeName(c.name)}.csv", csvWriter(customerCsv(c, ls)), null)
                         }
                     }, Modifier.fillMaxWidth())
+                    PillButton("Attendance calendar", { actionFor = null; onCalendar(c.id) }, Modifier.fillMaxWidth(), kind = "SOFT")
                     PillButton("Edit", { actionFor = null; onEdit(c.id) }, Modifier.fillMaxWidth(), kind = "SOFT")
                     PillButton("Delete", { actionFor = null; deleteFor = c }, Modifier.fillMaxWidth(), kind = "DANGER")
                 }
