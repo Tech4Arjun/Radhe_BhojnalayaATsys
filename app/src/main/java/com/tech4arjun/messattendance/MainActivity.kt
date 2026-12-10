@@ -85,7 +85,7 @@ fun CrashScreen(log: String, onClear: () -> Unit) {
             Text(log.take(3000), style = MaterialTheme.typography.bodySmall)
         }
     }
-
+}
 sealed class Screen {
     object Tabs : Screen()
     data class Form(val id: Long?) : Screen()
@@ -146,7 +146,6 @@ fun BottomBar(tab: Int, onTab: (Int) -> Unit, onAdd: () -> Unit) {
     }
 }
 
-@Composable
 @Composable
 fun AppRoot() {
     var screen by remember { mutableStateOf<Screen>(Screen.Tabs) }
