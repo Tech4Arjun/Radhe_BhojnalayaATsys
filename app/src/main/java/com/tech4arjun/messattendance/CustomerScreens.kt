@@ -244,7 +244,7 @@ fun CustomerFormScreen(editId: Long?, onDone: () -> Unit) {
 }
 
 @Composable
-fun DetailScreen(id: Long, onBack: () -> Unit) {
+fun DetailScreen(id: Long, onBack: () -> Unit, onCalendar: () -> Unit) {
     val ctx = LocalContext.current
     val dao = remember { AppDb.get(ctx).dao() }
     val scope = rememberCoroutineScope()
@@ -324,7 +324,7 @@ fun DetailScreen(id: Long, onBack: () -> Unit) {
                     }
                 }
             }
-
+            PillButton("Attendance calendar", onCalendar, Modifier.fillMaxWidth(), kind = "SOFT")
             SectionHeader("Mark meal manually")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 mealOptions(c.plan).forEach { m ->
