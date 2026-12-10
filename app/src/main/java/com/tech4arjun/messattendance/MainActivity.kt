@@ -85,12 +85,12 @@ fun CrashScreen(log: String, onClear: () -> Unit) {
             Text(log.take(3000), style = MaterialTheme.typography.bodySmall)
         }
     }
-}
 
 sealed class Screen {
     object Tabs : Screen()
     data class Form(val id: Long?) : Screen()
     data class Detail(val id: Long) : Screen()
+    data class Attendance(val id: Long, val backTo: Screen) : Screen()
 }
 
 @Composable
@@ -147,15 +147,24 @@ fun BottomBar(tab: Int, onTab: (Int) -> Unit, onAdd: () -> Unit) {
 }
 
 @Composable
+@Composable
 fun AppRoot() {
     var screen by remember { mutableStateOf<Screen>(Screen.Tabs) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
-    BackHandler(screen != Screen.Tabs) { screen = Screen.Tabs }
+    BackHandler(screen != Screen.Tabs) {
+        val s = screen
+        screen = if (s is Screen.Attendance) s.backTo else Screen.Tabs
+    }
 
     when (val s = screen) {
         is Screen.Form -> CustomerFormScreen(editId = s.id, onDone = { screen = Screen.Tabs })
-        is Screen.Detail -> DetailScreen(id = s.id, onBack = { screen = Screen.Tabs })
+        is Screen.Detail -> DetailScreen(
+            id = s.id,
+            onBack = { screen = Screen.Tabs },
+            onCalendar = { screen = Screen.Attendance(s.id, s) }
+        )
+        is Screen.Attendance -> AttendanceScreen(id = s.id, onBack = { screen = s.backTo })
         Screen.Tabs -> {
             Scaffold(
                 contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
@@ -174,7 +183,10 @@ fun AppRoot() {
                             onOpen = { screen = Screen.Detail(it) },
                             onGoReport = { tab = 2 }
                         )
-                        2 -> ReportScreen(onEdit = { screen = Screen.Form(it) })
+                        2 -> ReportScreen(
+                            onEdit = { screen = Screen.Form(it) },
+                            onCalendar = { screen = Screen.Attendance(it, Screen.Tabs) }
+                        )
                         else -> SettingsScreen()
                     }
                 }
